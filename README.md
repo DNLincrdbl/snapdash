@@ -11,10 +11,7 @@ Search, a real terminal, live window previews and system stats, one shortcut awa
 ![Swift](https://img.shields.io/badge/Swift-AppKit-ff6b1a?style=flat-square)
 ![No telemetry](https://img.shields.io/badge/telemetry-none-111?style=flat-square)
 
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="docs/search-light.jpg">
-  <img src="docs/search-dark.jpg" width="860" alt="Snapdash with favorites, search, system stats and running apps">
-</picture>
+<img src="docs/hero.jpg" width="100%" alt="Snapdash on a MacBook Pro in the dark">
 
 </div>
 
@@ -58,6 +55,11 @@ Click <img src="docs/menu-bar-icon.png" height="18" align="top" alt="the Snapdas
 </td>
 </tr>
 </table>
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/search-light.jpg">
+  <img src="docs/search-dark.jpg" width="100%" alt="Snapdash with favorites, search, system stats and running apps">
+</picture>
 
 **A better <kbd>⌘</kbd> <kbd>Tab</kbd>.** Every open window, large and side by side. Keep <kbd>⌘</kbd> held, move with <kbd>Tab</kbd>, the arrow keys or the mouse, and let go to switch.
 
