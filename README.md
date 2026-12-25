@@ -20,23 +20,52 @@ Search, a real terminal, live window previews and system stats, one shortcut awa
 
 ## What it does
 
-**Search.** Apps, files, folders and commands in one list. It ignores accents (`fenykep` finds `Fénykép`), understands initials (`vsc`, `ae`) and learns what you open most.
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/search.jpg" width="100%" alt="Searching for blender">
+<br><b>Search</b><br>
+Apps, files, folders and commands in one list. It ignores accents (<code>fenykep</code> finds <code>Fénykép</code>), understands initials (<code>vsc</code>, <code>ae</code>) and learns what you open most.
+</td>
+<td width="50%" valign="top">
+<img src="docs/terminal.jpg" width="100%" alt="Built-in terminal with running apps below">
+<br><b>A real terminal</b><br>
+Type <code>term</code> and press <kbd>Tab</kbd>. Your own zsh with your own config, plus a header with the folder, git status, the running command and its time. Start a dev server and its <code>localhost</code> link appears.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/layout.jpg" width="100%" alt="Layout settings">
+<br><b>Your layout</b><br>
+Show only the panels you want, or go compact: just a search bar until you type.
+</td>
+<td width="50%" valign="top">
+<img src="docs/settings.jpg" width="100%" alt="Appearance settings">
+<br><b>Themes</b><br>
+Black Glass, Graphite, Ember, Light Glass or your system's look, with an accent color and adjustable transparency.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/search-settings.jpg" width="100%" alt="Search settings">
+<br><b>Your search</b><br>
+Turn files or web suggestions off, rebuild the index, or clear what Snapdash has learned.
+</td>
+<td width="50%" valign="top">
+<img src="docs/menu-bar.jpg" width="100%" alt="Snapdash menu in the menu bar">
+<br><b>Menu bar</b><br>
+Click <img src="docs/menu-bar-icon.png" height="18" align="top" alt="the Snapdash icon"> to change the shortcut, turn the <kbd>⌘</kbd> <kbd>Tab</kbd> switcher on or off, or launch at login.
+</td>
+</tr>
+</table>
 
-**A real terminal.** Type `term` and press <kbd>Tab</kbd>. Your own zsh with your own config, plus a header that shows the folder, git status, the running command and how long it has been going. Start a dev server and its `localhost` link appears.
-
-**A better <kbd>⌘</kbd> <kbd>Tab</kbd>.** Every open window, large and side by side. Keep <kbd>⌘</kbd> held, move with <kbd>Tab</kbd>, the arrow keys or the mouse, and let go to switch. You can turn it off in the menu bar.
+**A better <kbd>⌘</kbd> <kbd>Tab</kbd>.** Every open window, large and side by side. Keep <kbd>⌘</kbd> held, move with <kbd>Tab</kbd>, the arrow keys or the mouse, and let go to switch.
 
 **App strip.** Running apps also float below the panel with previews of their windows. Swipe sideways with two fingers or use the arrow keys.
 
 **Favorites.** Your most used apps, or your own picks, on the left. <kbd>⌘</kbd> <kbd>1</kbd>–<kbd>7</kbd> opens them.
 
-**Your layout.** Show only the panels you want, or go compact: just a search bar until you type.
-
 **System stats.** CPU, memory and GPU load with temperatures.
-
-**Themes.** Black Glass, Graphite, Ember, Light Glass or your system's look, with an accent color and adjustable transparency.
-
-<img src="docs/settings.jpg" width="640" alt="Appearance settings">
 
 **App grid.** Type `apps` for every app, grouped by category.
 
