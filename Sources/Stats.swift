@@ -248,62 +248,121 @@ final class TemperatureSensors {
     }
 }
 
-/// Egy kis panel a kereső mellett: név, hőfok, nagy százalék, sáv.
+/// Rovátkás körműszer. A mutatott érték a grafikus chipen siklik az újra, a processzort nem terheli.
+final class Dial: NSView {
+    static let side: CGFloat = 122
+    private static let ticks = 45.0
+    private let base = CAShapeLayer(), glow = CALayer(), color = CAGradientLayer(), lit = CAShapeLayer()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        let box = CGRect(x: 0, y: 0, width: Self.side, height: Self.side), radius: CGFloat = 52, ticks = CGFloat(Self.ticks)
+        let path = CGMutablePath()
+        path.addArc(center: CGPoint(x: box.midX, y: box.midY), radius: radius, startAngle: .pi * 1.25, endAngle: -.pi * 0.25, clockwise: true)
+        let length = radius * .pi * 1.5, tick: CGFloat = 2.6
+        let gap = (length - tick) / (ticks - 1) - tick
+        for l in [base, lit] {
+            l.frame = box
+            l.path = path
+            l.fillColor = nil
+            l.lineWidth = 9
+            l.lineDashPattern = [NSNumber(value: Double(tick)), NSNumber(value: Double(gap))]
+        }
+        lit.strokeColor = NSColor.black.cgColor // maszk, a színt az átmenet adja
+        lit.strokeEnd = 0
+        color.frame = box
+        color.startPoint = CGPoint(x: 0, y: 0)
+        color.endPoint = CGPoint(x: 1, y: 1)
+        color.mask = lit
+        glow.frame = box
+        glow.shadowOffset = .zero
+        glow.shadowRadius = 7
+        glow.shadowOpacity = 0.55
+        glow.addSublayer(color)
+        layer?.addSublayer(base)
+        layer?.addSublayer(glow)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func show(_ value: Double, hot: Bool, animated: Bool) {
+        let c = hot ? 0xFF453A : Theme.accentHex
+        CATransaction.begin()
+        CATransaction.setDisableActions(!animated)
+        CATransaction.setAnimationDuration(0.7)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+        // Egész rovátkákra kerekítve, hogy ne maradjon félbevágott.
+        let n = (min(1, max(0, value)) * Self.ticks).rounded()
+        lit.strokeEnd = n == 0 ? 0 : n >= Self.ticks ? 1 : CGFloat((n - 0.4) / (Self.ticks - 0.8))
+        color.colors = [Look.rgb(c).cgColor, (Look.rgb(c).blended(withFraction: 0.45, of: .white) ?? Look.rgb(c)).cgColor]
+        glow.shadowColor = Look.rgb(c).cgColor
+        CATransaction.commit()
+        ink()
+    }
+
+    private func ink() {
+        effectiveAppearance.performAsCurrentDrawingAppearance { base.strokeColor = Look.ink(0.16).cgColor }
+    }
+
+    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); ink() }
+}
+
+/// Egy panel a kereső mellett: körműszer, közepén az érték, alul a hőfok vagy a memória mérete.
 final class StatCard: NSView {
     static let width: CGFloat = 148, gap: CGFloat = 10
     static let height = (Look.height - 2 * gap) / 3
 
-    private let icon = NSImageView()
-    private let name = Look.label(12, .semibold, .secondaryLabelColor)
+    private let dial = Dial(frame: NSRect(x: (StatCard.width - Dial.side) / 2, y: 12, width: Dial.side, height: Dial.side))
+    private let name = Look.label(11.5, .semibold, .secondaryLabelColor)
     private let side = Look.label(12, .medium, .secondaryLabelColor)
-    private let value = Look.label(32, .medium, .labelColor)
-    private let track = FillView(Look.ink(0.1), radius: 2)
-    private let bar = FillView(Look.ink(0.75), radius: 2)
-    private let hotBar = FillView(Look.accent, radius: 2)
+    private let value = Look.label(30, .semibold, .labelColor)
+    private var last: (Int?, Bool) = (nil, false)
 
-    init(_ title: String, symbol: String) {
+    init(_ title: String) {
         super.init(frame: NSRect(x: 0, y: 0, width: Self.width, height: Self.height))
-        let blur = Look.glass(bounds)
-        icon.image = Look.symbol(symbol, 12, .medium)
-        icon.contentTintColor = .secondaryLabelColor
-        icon.imageScaling = .scaleNone
+        let blur = GlassView(bounds, radius: Look.radius), edge = FillView(.clear, radius: Look.radius, border: Look.ink(0.22))
+        edge.frame = bounds
         name.stringValue = title
         side.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-        side.alignment = .right
-        value.font = NSFont.monospacedDigitSystemFont(ofSize: 32, weight: .medium)
-        let tint = FillView(Look.tint, radius: Look.radius), edge = FillView(.clear, radius: Look.radius, border: Look.ink(0.22))
-        tint.frame = bounds
-        edge.frame = bounds
-        blur.addSubview(tint)
-        for v in [blur, icon, name, side, value, track, bar, hotBar, edge] as [NSView] { addSubview(v) }
-        icon.frame = NSRect(x: 13, y: 13, width: 18, height: 18)
-        Look.put(name, x: 34, midY: 22, width: 46)
-        Look.put(side, x: Self.width - 14 - 66, midY: 22, width: 68)
-        track.frame = NSRect(x: 16, y: Self.height - 22, width: Self.width - 32, height: 4)
+        for l in [name, side, value] { l.alignment = .center }
+        for v in [blur, dial, value, name, side, edge] as [NSView] { addSubview(v) }
+        Look.put(name, x: 34, midY: 93, width: Self.width - 68)
+        Look.put(side, x: 30, midY: 127, width: Self.width - 60)
         show(nil, side: "", hot: false)
+        NotificationCenter.default.addObserver(self, selector: #selector(restyle), name: Prefs.changed, object: nil)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     override var isFlipped: Bool { true }
 
+    @objc private func restyle() { dial.show(Double(last.0 ?? 0) / 100, hot: last.1, animated: false) }
+
     func show(_ percent: Int?, side text: String, hot: Bool) {
-        let v = percent.map { "\($0)%" } ?? "–"
-        if value.stringValue != v { value.stringValue = v }
+        // Nagy szám, mellette kicsi, halvány százalékjel.
+        let s = NSMutableAttributedString(string: percent.map(String.init) ?? "–", attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 30, weight: .semibold), .foregroundColor: NSColor.labelColor,
+        ])
+        if percent != nil {
+            s.append(NSAttributedString(string: "%", attributes: [.font: Look.font(14, .semibold), .foregroundColor: NSColor.secondaryLabelColor]))
+        }
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        s.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: s.length))
+        value.attributedStringValue = s
+        Look.put(value, x: 24, midY: 70, width: Self.width - 48)
         if side.stringValue != text { side.stringValue = text }
-        side.textColor = hot ? Look.accent : .secondaryLabelColor
-        Look.put(value, x: 13, midY: Self.height - 50, width: Self.width - 24)
-        let w = (Self.width - 32) * CGFloat(min(100, max(0, percent ?? 0))) / 100
-        for b in [bar, hotBar] { b.frame = NSRect(x: 16, y: Self.height - 22, width: percent == nil ? 0 : max(4, w), height: 4) }
-        bar.isHidden = hot
-        hotBar.isHidden = !hot
+        side.textColor = hot ? Look.rgb(0xFF453A) : .secondaryLabelColor
+        dial.show(Double(percent ?? 0) / 100, hot: hot, animated: last.0 != nil)
+        last = (percent, hot)
     }
 }
 
 final class StatsColumn: NSView {
-    private let cpu = StatCard("CPU", symbol: "cpu")
-    private let ram = StatCard("RAM", symbol: "memorychip")
-    private let gpu = StatCard("GPU", symbol: "square.stack.3d.up")
+    private let cpu = StatCard("CPU")
+    private let ram = StatCard("RAM")
+    private let gpu = StatCard("GPU")
 
     override init(frame: NSRect) {
         super.init(frame: frame)

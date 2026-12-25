@@ -119,7 +119,7 @@ enum ZshIntegration {
       zle -N _snapdash_${_snapdash_w%:*}
       for _snapdash_m in emacs viins; do bindkey -M $_snapdash_m $'\\e[77'${_snapdash_w#*:}'~' _snapdash_${_snapdash_w%:*}; done
     done
-    [[ ${zle_highlight[(r)region:*]} ]] || zle_highlight+=(region:bg=#ff6b1a,fg=#ffffff)
+    [[ ${zle_highlight[(r)region:*]} ]] || zle_highlight+=(region:bg=${SNAPDASH_ACCENT:-#ff6b1a},fg=#ffffff)
     # Szól, amikor a beírt sor üres lesz vagy már nem üres (üres sornál a Backspace kilép a keresőbe).
     _snapdash_redraw() {
       local n=$(( $#BUFFER == 0 ))

@@ -219,7 +219,7 @@ final class AppStrip: NSView {
     }
 
     /// Az ikon nagy felbontású változata; a rendszer alapból csak 32 pontosat ad.
-    private static func sharp(_ a: NSRunningApplication) -> CGImage? {
+    static func sharp(_ a: NSRunningApplication) -> CGImage? {
         guard let i = a.bundleURL.map({ NSWorkspace.shared.icon(forFile: $0.path) }) ?? a.icon else { return nil }
         i.size = NSSize(width: 256, height: 256)
         var r = NSRect(x: 0, y: 0, width: 256, height: 256)

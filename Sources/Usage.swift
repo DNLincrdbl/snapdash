@@ -41,6 +41,12 @@ final class Usage {
         return Int32(b)
     }
 
+    func clear() {
+        lock.lock(); defer { lock.unlock() }
+        data = File(items: [:], picks: [:])
+        try? FileManager.default.removeItem(at: url)
+    }
+
     func recent(_ n: Int, now: Double = Date().timeIntervalSince1970) -> [String] {
         lock.lock(); defer { lock.unlock() }
         return data.items.sorted { Self.decayed($0.value, now) > Self.decayed($1.value, now) }.prefix(n).map { $0.key }

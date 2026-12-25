@@ -2,7 +2,8 @@ import AppKit
 import ServiceManagement
 
 @MainActor
-final class AppDelegate: NSObject, @preconcurrency NSApplicationDelegate, @preconcurrency NSMenuDelegate {
+final class AppDelegate: NSObject, @preconcurrency NSApplicationDelegate, @preconcurrency NSMenuDelegate, SettingsHost {
+    private lazy var settings = SettingsWindow(host: self)
     private let home = NSHomeDirectory()
     private let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     private var engine: Engine!
@@ -11,6 +12,10 @@ final class AppDelegate: NSObject, @preconcurrency NSApplicationDelegate, @preco
     private var status: NSStatusItem!
     private var indexer: Indexer!
     private var activity: NSObjectProtocol?
+    private let switcher = Switcher()
+    private var keys: KeyTap!
+    private var trustTimer: Timer?
+    private let tabItem = NSMenuItem(title: "Replace ⌘Tab", action: #selector(AppDelegate.toggleTab), keyEquivalent: "")
     private let runningItem = NSMenuItem(title: "", action: #selector(AppDelegate.openTerminal), keyEquivalent: "")
     private var lastAppScan = Date.distantPast
     private let shortcutMenu = NSMenu()
@@ -18,6 +23,7 @@ final class AppDelegate: NSObject, @preconcurrency NSApplicationDelegate, @preco
     private let countItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Prefs.register()
         engine = Engine(usage: Usage(url: support.appendingPathComponent("Snapdash/usage.json")), commands: Self.commands, home: home)
         search = SearchPanel(engine: engine, home: home, support: support.appendingPathComponent("Snapdash").path)
         search.onOpen = { [weak self] in self?.scanAppsIfOld() }
@@ -34,6 +40,17 @@ final class AppDelegate: NSObject, @preconcurrency NSApplicationDelegate, @preco
             search.show()
         }
         if CommandLine.arguments.contains("--show") { search.show() }
+        keys = KeyTap { [weak self] a in
+            MainActor.assumeIsolated {
+                if a == .next || a == .previous { self?.search.dismiss() }
+                self?.switcher.perform(a)
+            }
+        }
+        switcher.onMousePick = { [weak self] in self?.keys.finish() }
+        search.onSettings = { [weak self] in self?.settings.show() }
+        NotificationCenter.default.addObserver(self, selector: #selector(prefsChanged), name: Prefs.changed, object: nil)
+        search.restyle()
+        startTab(ask: !d.bool(forKey: "askedTrust"))
         runningChanged()
         scanAppsIfOld()
         indexer = Indexer(engine: engine, home: home)
@@ -94,6 +111,7 @@ final class AppDelegate: NSObject, @preconcurrency NSApplicationDelegate, @preco
         Command(id: "dark", title: "Toggle Dark Mode", symbol: "circle.lefthalf.filled", names: ["Toggle Dark Mode", "Light Mode", "Sötét mód", "Világos mód"].map(Name.init)),
         Command(id: "display", title: "Turn Off Display", symbol: "display", names: ["Turn Off Display", "Képernyő kikapcsolása"].map(Name.init)),
         Command(id: "sleep", title: "Sleep", symbol: "moon.fill", names: ["Sleep", "Alvás"].map(Name.init)),
+        Command(id: "settings", title: "Snapdash Settings", symbol: "gearshape.fill", names: ["Snapdash Settings", "Settings", "Preferences", "Theme", "Beállítások"].map(Name.init)),
         Command(id: "reindex", title: "Rebuild File Index", symbol: "arrow.clockwise", names: ["Rebuild File Index", "Reindex"].map(Name.init)),
         Command(id: "quit", title: "Quit Snapdash", symbol: "power", names: [Name("Quit Snapdash")]),
     ]
@@ -104,6 +122,7 @@ final class AppDelegate: NSObject, @preconcurrency NSApplicationDelegate, @preco
         case "display": launch("/usr/bin/pmset", ["displaysleepnow"])
         case "sleep": launch("/usr/bin/pmset", ["sleepnow"])
         case "reindex": indexer.rebuild()
+        case "settings": settings.show()
         case "quit": NSApp.terminate(nil)
         default: break
         }
@@ -115,6 +134,72 @@ final class AppDelegate: NSObject, @preconcurrency NSApplicationDelegate, @preco
         p.arguments = args
         try? p.run()
     }
+
+    // MARK: ⌘Tab
+
+    /// Hozzáférhetőségi engedély nélkül marad a gyári ⌘Tab. Kérés után két percig figyeljük, megadtad-e, hogy ne kelljen újraindítani.
+    private func startTab(ask: Bool) {
+        trustTimer?.invalidate()
+        trustTimer = nil
+        guard UserDefaults.standard.bool(forKey: "replaceTab") else { keys.stop(); return }
+        if AXIsProcessTrusted(), keys.start() { return }
+        guard ask else { return }
+        UserDefaults.standard.set(true, forKey: "askedTrust")
+        _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+        let until = Date().addingTimeInterval(120)
+        trustTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] t in
+            MainActor.assumeIsolated {
+                guard let self = self else { t.invalidate(); return }
+                if (AXIsProcessTrusted() && self.keys.start()) || Date() > until {
+                    t.invalidate()
+                    self.trustTimer = nil
+                }
+            }
+        }
+    }
+
+    @objc private func toggleTab() {
+        let d = UserDefaults.standard, on = d.bool(forKey: "replaceTab")
+        // Ha be van kapcsolva, de még nem él (nincs engedély), a kattintás újra kéri.
+        if on && !keys.running { startTab(ask: true); return }
+        d.set(!on, forKey: "replaceTab")
+        startTab(ask: true)
+    }
+
+    // MARK: Beállítások
+
+    @objc private func prefsChanged() {
+        search.restyle()
+        settings.restyle()
+    }
+
+    @objc private func openSettings() { settings.show() }
+
+    var launchesAtLogin: Bool {
+        get { SMAppService.mainApp.status == .enabled }
+        set { if newValue { try? SMAppService.mainApp.register() } else { try? SMAppService.mainApp.unregister() } }
+    }
+
+    var shortcutIndex: Int {
+        get { Shortcut.all.firstIndex { $0.id == UserDefaults.standard.string(forKey: "shortcut") } ?? 0 }
+        set {
+            UserDefaults.standard.set(Shortcut.all[newValue].id, forKey: "shortcut")
+            applyShortcut()
+        }
+    }
+
+    var replacesTab: Bool {
+        get { UserDefaults.standard.bool(forKey: "replaceTab") }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "replaceTab")
+            startTab(ask: true)
+        }
+    }
+
+    var tabWorks: Bool { keys.running }
+    var fileCount: Int { engine.index?.count ?? 0 }
+    func rebuildIndex() { indexer.rebuild() }
+    func clearHistory() { engine.usage.clear() }
 
     // MARK: Menü
 
@@ -148,11 +233,14 @@ final class AppDelegate: NSObject, @preconcurrency NSApplicationDelegate, @preco
         }
         s.submenu = shortcutMenu
         menu.addItem(s)
+        tabItem.target = self
+        menu.addItem(tabItem)
         loginItem.target = self
         menu.addItem(loginItem)
         menu.addItem(.separator())
         countItem.isEnabled = false
         menu.addItem(countItem)
+        add(menu, "Settings…", #selector(openSettings))
         add(menu, "Quit", #selector(quit))
         status.menu = menu
     }
@@ -164,6 +252,9 @@ final class AppDelegate: NSObject, @preconcurrency NSApplicationDelegate, @preco
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        let replace = UserDefaults.standard.bool(forKey: "replaceTab")
+        tabItem.state = replace && keys.running ? .on : .off
+        tabItem.title = replace && !keys.running ? "Replace ⌘Tab (needs Accessibility)" : "Replace ⌘Tab"
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
         let list = search.running
         runningItem.isHidden = list.isEmpty

@@ -12,12 +12,8 @@ enum TermTheme {
         0x2B2D31, 0xC93A2E, 0x23834A, 0xA8660A, 0x1F66C2, 0x8A45BF, 0x0F7F7A, 0x5E626B,
         0x7D828C, 0xDE4B3E, 0x2D9A59, 0xC27A12, 0x2F7BE0, 0xA05AD6, 0x17948E, 0x17181A,
     ]
-    static let green = Look.dynamic(light: rgb(0x23834A), dark: rgb(0x7ED491))
-    static let red = Look.dynamic(light: rgb(0xC93A2E), dark: rgb(0xFF6B60))
-
-    static func rgb(_ h: Int, _ a: CGFloat = 1) -> NSColor {
-        NSColor(srgbRed: CGFloat(h >> 16 & 255) / 255, green: CGFloat(h >> 8 & 255) / 255, blue: CGFloat(h & 255) / 255, alpha: a)
-    }
+    static let green = Look.dynamic(light: Look.rgb(0x23834A), dark: Look.rgb(0x7ED491))
+    static let red = Look.dynamic(light: Look.rgb(0xC93A2E), dark: Look.rgb(0xFF6B60))
 
     static func font(_ size: CGFloat) -> NSFont {
         // Ha van ikonos (Nerd) betűkészleted, a promptod jelei is rendesen látszanak.
@@ -32,10 +28,10 @@ enum TermTheme {
         v.installColors((isDark ? dark : light).map {
             SwiftTerm.Color(red: UInt16($0 >> 16 & 255) * 257, green: UInt16($0 >> 8 & 255) * 257, blue: UInt16($0 & 255) * 257)
         })
-        v.nativeForegroundColor = rgb(isDark ? 0xE9EAED : 0x1C1D20)
-        v.nativeBackgroundColor = rgb(isDark ? 0x1B1C1F : 0xF7F7F8, 0) // átlátszó: az ablak üvege látszik mögötte
-        v.selectedTextBackgroundColor = rgb(0xFF6B1A, 0.32)
-        v.caretColor = rgb(0xFF6B1A)
+        v.nativeForegroundColor = Look.rgb(isDark ? 0xE9EAED : 0x1C1D20)
+        v.nativeBackgroundColor = Look.rgb(isDark ? 0x1B1C1F : 0xF7F7F8, 0) // átlátszó: az ablak üvege látszik mögötte
+        v.selectedTextBackgroundColor = Look.rgb(Theme.accentHex, 0.32)
+        v.caretColor = Look.accent
     }
 }
 
@@ -76,7 +72,8 @@ final class TermSession: NSObject, @preconcurrency LocalProcessTerminalViewDeleg
     private var blank = false     // üres a beírt sor
     private var searching = false // Ctrl-R: ilyenkor a Backspace a keresésé
     private(set) var line: String? // ⌘A után a kijelölt, beírt sor
-    private var fontSize: CGFloat = 12.5
+    private var prefSize = CGFloat(Prefs.number("termFont"))
+    private var fontSize = CGFloat(Prefs.number("termFont"))
     private let gitQueue = DispatchQueue(label: "hu.noctra.snapdash.git", qos: .utility)
     var onChange: (() -> Void)?
     var onExit: (() -> Void)?
@@ -101,10 +98,10 @@ final class TermSession: NSObject, @preconcurrency LocalProcessTerminalViewDeleg
     }
 
     init(frame: NSRect, cwd: String, support: String) {
-        view = ShellView(frame: frame, font: TermTheme.font(12.5), options: TerminalOptions(cursorStyle: .steadyBar, scrollback: 5000))
+        view = ShellView(frame: frame, font: TermTheme.font(CGFloat(Prefs.number("termFont"))), options: TerminalOptions(cursorStyle: .steadyBar, scrollback: 5000))
         super.init()
         state.cwd = cwd
-        view.optionAsMetaKey = false // magyar kiosztáson az Option írja a @ # { } [ ] jeleket
+        view.optionAsMetaKey = Prefs.bool("termMeta") // magyar kiosztáson az Option írja a @ # { } [ ] jeleket
         view.bellStyle = .none
         view.processDelegate = self
         view.onAppearance = { [weak self] in self?.recolor() }
@@ -120,7 +117,7 @@ final class TermSession: NSObject, @preconcurrency LocalProcessTerminalViewDeleg
 
         let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
         var env = SwiftTerm.Terminal.getEnvironmentVariables(termName: "xterm-256color")
-        env += ["SHELL=\(shell)", "TERM_PROGRAM=Snapdash", "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"]
+        env += ["SNAPDASH_ACCENT=#" + String(format: "%06x", Theme.accentHex), "SHELL=\(shell)", "TERM_PROGRAM=Snapdash", "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"]
         let own = ProcessInfo.processInfo.environment
         for k in ["TMPDIR", "SSH_AUTH_SOCK"] { if let v = own[k] { env.append("\(k)=\(v)") } }
         let dir = support + "/zsh"
@@ -148,13 +145,21 @@ final class TermSession: NSObject, @preconcurrency LocalProcessTerminalViewDeleg
     func clear() { view.process.send(data: [12]) }
 
     func zoom(_ d: CGFloat) {
-        fontSize = d == 0 ? 12.5 : min(22, max(9, fontSize + d))
+        fontSize = d == 0 ? CGFloat(Prefs.number("termFont")) : min(22, max(9, fontSize + d))
         view.font = TermTheme.font(fontSize)
         updateSize()
         onChange?()
     }
 
     /// Mint amikor egy terminálablakot bezársz: a shell és ami benne fut, leáll.
+    /// Beállítás változott: színek, betűméret, Option billentyű.
+    func restyle() {
+        recolor()
+        view.optionAsMetaKey = Prefs.bool("termMeta")
+        let f = CGFloat(Prefs.number("termFont"))
+        if f != prefSize { prefSize = f; zoom(0) }
+    }
+
     func stop() { if view.process.shellPid > 0 { kill(view.process.shellPid, SIGHUP) } }
 
     // MARK: A beírt sor kijelölése

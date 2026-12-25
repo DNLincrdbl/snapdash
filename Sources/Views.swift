@@ -5,7 +5,17 @@ enum Look {
     static let width: CGFloat = 750, height: CGFloat = 474
     static let bar: CGFloat = 56, footer: CGFloat = 40, row: CGFloat = 40, header: CGFloat = 30
     static let pad: CGFloat = 8, radius: CGFloat = 14
-    static let accent = NSColor(srgbRed: 1, green: 0.42, blue: 0.1, alpha: 1)
+    static var accent: NSColor { rgb(Theme.accentHex) }
+
+    /// Felirat a kiemelőszínen: világos színre fekete kerül.
+    static var onAccent: NSColor {
+        let h = Theme.accentHex, l = 0.3 * Double(h >> 16 & 255) + 0.59 * Double(h >> 8 & 255) + 0.11 * Double(h & 255)
+        return l > 165 ? .black : .white
+    }
+
+    static func rgb(_ h: Int, _ a: Double = 1) -> NSColor {
+        NSColor(srgbRed: CGFloat(h >> 16 & 255) / 255, green: CGFloat(h >> 8 & 255) / 255, blue: CGFloat(h & 255) / 255, alpha: CGFloat(a))
+    }
 
     static func dynamic(light: NSColor, dark: NSColor) -> NSColor {
         NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light }
@@ -14,17 +24,6 @@ enum Look {
     /// Halvány réteg: világosban fekete, sötétben fehér.
     static func ink(_ alpha: CGFloat) -> NSColor {
         dynamic(light: NSColor(white: 0, alpha: alpha * 0.8), dark: NSColor(white: 1, alpha: alpha))
-    }
-
-    static var tint: NSColor { Look.dynamic(light: NSColor(white: 1, alpha: 0.64), dark: NSColor(srgbRed: 0.085, green: 0.088, blue: 0.098, alpha: 0.78)) }
-
-    static func glass(_ frame: NSRect) -> NSVisualEffectView {
-        let v = NSVisualEffectView(frame: frame)
-        v.material = .popover
-        v.blendingMode = .behindWindow
-        v.state = .active
-        v.maskImage = mask(radius)
-        return v
     }
 
     static func font(_ size: CGFloat, _ weight: NSFont.Weight) -> NSFont { NSFont.systemFont(ofSize: size, weight: weight) }
@@ -82,22 +81,34 @@ final class IconCache {
 
 /// Egyszínű felület, ami követi a világos és sötét módot.
 final class FillView: NSView {
+    enum Role { case fixed, tint, accent }
     private let color: NSColor
+    private let role: Role
     private let radius: CGFloat
     private let border: NSColor?
 
     init(_ color: NSColor, radius: CGFloat = 0, border: NSColor? = nil) {
-        self.color = color; self.radius = radius; self.border = border
+        self.color = color; self.radius = radius; self.border = border; role = .fixed
         super.init(frame: .zero)
         wantsLayer = true
     }
 
+    /// A témával együtt változó felület.
+    init(role: Role, radius: CGFloat) {
+        color = .clear; self.radius = radius; border = nil; self.role = role
+        super.init(frame: .zero)
+        wantsLayer = true
+        NotificationCenter.default.addObserver(self, selector: #selector(restyle), name: Prefs.changed, object: nil)
+    }
+
     required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func restyle() { needsDisplay = true }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil } // csak dísz, a kattintás átmegy rajta
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() {
-        layer?.backgroundColor = color.cgColor
+        layer?.backgroundColor = (role == .tint ? Theme.current.tint : role == .accent ? Look.accent : color).cgColor
         layer?.cornerRadius = radius
         layer?.cornerCurve = .continuous
         layer?.borderWidth = border == nil ? 0 : 0.5
@@ -155,7 +166,7 @@ final class RowView: NSView {
         title.stringValue = r.title
         sub.stringValue = r.subtitle
         type.stringValue = r.type
-        toolTip = r.path
+        toolTip = r.kind == .app ? nil : r.path
         needsLayout = true
     }
 
@@ -247,7 +258,7 @@ final class ListView: NSView {
 }
 
 struct Action {
-    enum Kind { case open, reveal, copy, copyName, terminal }
+    enum Kind { case open, reveal, copy, copyName, terminal, favorite }
     let kind: Kind
     let title: String
     let keys: [String]
@@ -257,8 +268,8 @@ struct Action {
 final class ActionMenu: NSView {
     private let back = FillView(Look.dynamic(light: NSColor(white: 1, alpha: 0.98), dark: NSColor(srgbRed: 0.165, green: 0.169, blue: 0.184, alpha: 0.98)), radius: 12, border: Look.ink(0.2))
     private let selection = FillView(Look.ink(0.09), radius: 7)
-    private let titles: [NSTextField] = (0..<5).map { _ in Look.label(13, .medium, .labelColor) }
-    private let caps: [KeyCaps] = (0..<5).map { _ in KeyCaps(frame: .zero) }
+    private let titles: [NSTextField] = (0..<6).map { _ in Look.label(13, .medium, .labelColor) }
+    private let caps: [KeyCaps] = (0..<6).map { _ in KeyCaps(frame: .zero) }
     private(set) var actions: [Action] = []
     private(set) var selected = 0
     var onPick: ((Action) -> Void)?
@@ -332,7 +343,6 @@ final class RootView: NSView {
     private let more = Look.label(12.5, .medium, .secondaryLabelColor)
     private let enter = KeyCaps(frame: .zero)
     private let cmdK = KeyCaps(frame: .zero)
-    private let tint = FillView(Look.tint)
     private let foot = FillView(Look.ink(0.03))
     private let lines = (0..<3).map { _ in FillView(Look.ink(0.1)) }
     private let edge = FillView(.clear, radius: Look.radius, border: Look.ink(0.22))
@@ -373,7 +383,7 @@ final class RootView: NSView {
         enter.keys = ["↩"]
         cmdK.keys = ["⌘", "K"]
         actionMenu.isHidden = true
-        for v in [tint, field, scroller, chips, gridScroller, pane, header, foot] + lines + [logo, info, tabs, primary, enter, more, cmdK, actionMenu, edge] as [NSView] { addSubview(v) }
+        for v in [field, scroller, chips, gridScroller, pane, header, foot] + lines + [logo, info, tabs, primary, enter, more, cmdK, actionMenu, edge] as [NSView] { addSubview(v) }
         layoutParts()
     }
 
@@ -383,8 +393,7 @@ final class RootView: NSView {
 
     private func layoutParts() {
         let w = Look.width, h = Look.height, footY = h - Look.footer, mid = footY + Look.footer / 2
-        tint.frame = NSRect(x: 0, y: 0, width: w, height: h)
-        edge.frame = tint.frame
+        edge.frame = NSRect(x: 0, y: 0, width: w, height: h)
         Look.put(field, x: 16, midY: Look.bar / 2, width: w - 32)
         scroller.frame = NSRect(x: 0, y: Look.bar, width: w, height: Self.listHeight)
         chips.frame = NSRect(x: 0, y: Look.bar, width: w, height: ChipsView.height)
@@ -408,6 +417,13 @@ final class RootView: NSView {
         enter.frame = NSRect(x: x, y: footY, width: enter.fittingWidth, height: Look.footer)
         let pw = Look.fit(primary)
         Look.put(primary, x: x - 6 - pw, midY: mid, width: pw)
+    }
+
+    /// Összecsukva csak a keresősáv látszik; a keret is annyira zsugorodik.
+    func collapse(_ on: Bool) {
+        edge.frame = NSRect(x: 0, y: 0, width: Look.width, height: on ? Look.bar : Look.height)
+        layer?.cornerRadius = on ? 0 : Look.radius
+        lines[0].isHidden = on
     }
 
     private func setGrid(_ on: Bool) {

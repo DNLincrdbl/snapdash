@@ -37,7 +37,12 @@ final class SearchPanel: NSObject, @preconcurrency NSTextFieldDelegate, @preconc
     private let panel: KeyPanel
     private let root: RootView
     private let column = StatsColumn(frame: .zero)
-    private static let width = Look.width + StatCard.gap + StatCard.width // kereső, rés, panelek
+    private static let width = Look.width + StatCard.gap + StatCard.width // a sáv szélessége
+    private let favorites = FavoritesColumn(frame: NSRect(x: 0, y: 0, width: FavoritesColumn.width, height: Look.height))
+    private let glass: GlassView
+    private let content = NSView(frame: .zero)
+    private var collapsed = false
+    private var top: CGFloat = 0
     private static let height = Look.height + AppStrip.height // a kereső és alatta a futó appok
     // A sáv külön, árnyék nélküli ablak: a mozgó képek alatt így nem marad ott a rendszer árnyéka.
     private let stripPanel: NSPanel
@@ -53,6 +58,7 @@ final class SearchPanel: NSObject, @preconcurrency NSTextFieldDelegate, @preconc
     private var term: TermSession? { terms.indices.contains(current) ? terms[current] : nil }
     private var lastEsc = Date.distantPast
     var onRunning: (() -> Void)?
+    var onSettings: (() -> Void)?
 
     /// Ami a háttérben fut a terminálokban, a menüsornak.
     var running: [(command: String, since: Date)] { terms.compactMap { t in t.state.command.map { ($0, t.state.since) } } }
@@ -74,6 +80,7 @@ final class SearchPanel: NSObject, @preconcurrency NSTextFieldDelegate, @preconc
         let rect = NSRect(x: 0, y: 0, width: Look.width, height: Look.height)
         panel = KeyPanel(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: Look.height), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         root = RootView(frame: rect)
+        glass = GlassView(rect, radius: Look.radius)
         stripPanel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: AppStrip.height),
                              styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         super.init()
@@ -87,12 +94,10 @@ final class SearchPanel: NSObject, @preconcurrency NSTextFieldDelegate, @preconc
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
         panel.delegate = self
-        let blur = Look.glass(rect)
-        blur.addSubview(root)
-        column.frame = NSRect(x: Look.width + StatCard.gap, y: 0, width: StatCard.width, height: Look.height)
-        let content = NSView(frame: NSRect(x: 0, y: 0, width: Self.width, height: Look.height))
-        content.addSubview(blur)
-        content.addSubview(column)
+        glass.addSubview(root)
+        for v in [favorites, glass, column] as [NSView] { content.addSubview(v) }
+        column.setFrameSize(NSSize(width: StatCard.width, height: Look.height))
+        favorites.onOpen = { [weak self] r in self?.openFavorite(r) }
         panel.contentView = content
         stripPanel.level = panel.level
         stripPanel.collectionBehavior = panel.collectionBehavior
@@ -139,7 +144,7 @@ final class SearchPanel: NSObject, @preconcurrency NSTextFieldDelegate, @preconc
             t.dropLine()
             return false
         }
-        panel.onSwipe = { [weak self] e in self?.strip.swipe(e) }
+        panel.onSwipe = { [weak self] e in if Prefs.bool("showStrip") { self?.strip.swipe(e) } }
         root.tabs.onPick = { [weak self] i in self?.pickTab(i) }
         root.header.home = home
         root.header.onBack = { [weak self] in self?.closeTerminal() }
@@ -149,13 +154,85 @@ final class SearchPanel: NSObject, @preconcurrency NSTextFieldDelegate, @preconc
 
     // MARK: Megjelenés
 
+    /// A beállítások azonnal látszanak, nyitott ablaknál is.
+    func restyle() {
+        engine.searchFiles = Prefs.bool("searchFiles")
+        engine.webResults = Prefs.bool("webResults")
+        panel.appearance = Theme.current.appearance
+        stripPanel.appearance = Theme.current.appearance
+        column.isHidden = !Prefs.bool("showStats")
+        favorites.isHidden = !Prefs.bool("showFavorites")
+        terms.forEach { $0.restyle() }
+        refreshFavorites()
+        if panel.isVisible { layoutPanels() }
+    }
+
+    /// A látható részek együtt állnak a képernyő közepén.
+    private func layoutPanels() {
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
+        guard let f = screen?.visibleFrame else { return }
+        let strip = Prefs.bool("showStrip")
+        let left = Prefs.bool("showFavorites") ? FavoritesColumn.width + FavoritesColumn.gap : 0
+        let right = Prefs.bool("showStats") ? StatCard.gap + StatCard.width : 0
+        let width = left + Look.width + right, height = Look.height + (strip ? AppStrip.height : 0)
+        // Kis kijelzőn sem lóg a menüsor alá.
+        let middle = min(screen?.frame.midY ?? f.midY, f.maxY - 8 - height / 2), center = screen?.frame.midX ?? f.midX
+        top = (middle + height / 2).rounded()
+        let h = collapsed ? Look.bar : Look.height
+        panel.setFrame(NSRect(x: (center - width / 2).rounded(), y: top - h, width: width, height: h), display: false)
+        content.frame = NSRect(x: 0, y: 0, width: width, height: h)
+        favorites.setFrameOrigin(NSPoint(x: 0, y: h - Look.height))
+        glass.frame = NSRect(x: left, y: 0, width: Look.width, height: h)
+        root.frame = NSRect(x: 0, y: h - Look.height, width: Look.width, height: Look.height) // felül marad, alul vágódik
+        column.setFrameOrigin(NSPoint(x: left + Look.width + StatCard.gap, y: h - Look.height))
+        root.collapse(collapsed)
+        stripPanel.setFrame(NSRect(x: (center - Self.width / 2).rounded(), y: top - Look.height - AppStrip.height,
+                                   width: Self.width, height: AppStrip.height), display: true)
+        panel.display()
+        panel.invalidateShadow()
+    }
+
+    /// Kompakt módban üresen csak a sáv van kint; gépelésre vagy ↓-ra kinyílik.
+    private func setCollapsed(_ on: Bool) {
+        guard on != collapsed else { return }
+        collapsed = on
+        if panel.isVisible { layoutPanels() }
+    }
+
+    // MARK: Kedvencek
+
+    private func currentFavorites() -> [Result] {
+        engine.favorites(auto: Prefs.bool("favoritesAuto"), picks: Prefs.list("favorites"), running: runningApps())
+    }
+
+    private func refreshFavorites() {
+        if Prefs.bool("showFavorites") { favorites.show(currentFavorites(), running: Set(runningApps())) }
+    }
+
+    private func openFavorite(_ r: Result) {
+        guard let p = r.path else { return }
+        hide()
+        let usage = engine.usage
+        queue.async { usage.record(r.key, query: "") }
+        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: p), configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
+    }
+
+    /// Automatikus listánál a mostani lista lesz az alap, így semmi nem tűnik el, amikor hozzáadsz egyet.
+    private func toggleFavorite(_ path: String) {
+        var list = currentFavorites().compactMap { $0.path }
+        if let i = list.firstIndex(of: path) { list.remove(at: i) } else {
+            if list.count >= Engine.maxFavorites { list.removeLast() }
+            list.append(path)
+        }
+        Prefs.set("favorites", list)
+        Prefs.set("favoritesAuto", false)
+    }
+
     func toggle() { panel.isVisible ? hide() : show() }
 
     func show() {
         onOpen?()
-        let mouse = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
-        guard let f = screen?.visibleFrame else { return }
         // Ha a terminálból kattintottál el és még fut valami (vagy csak most volt), oda térsz vissza.
         let back = inTerminal && term != nil && (term!.busy || Date().timeIntervalSince(hiddenAt) < 120)
         if !back {
@@ -163,16 +240,12 @@ final class SearchPanel: NSObject, @preconcurrency NSTextFieldDelegate, @preconc
             root.field.stringValue = ""
             clear()
         }
-        // A kereső, a kártyák és a sáv együtt áll a képernyő közepén; kis kijelzőn sem lóg a menüsor alá.
-        let middle = min(screen?.frame.midY ?? f.midY, f.maxY - 8 - Self.height / 2)
-        panel.setFrame(NSRect(x: ((screen?.frame.midX ?? f.midX) - Self.width / 2).rounded(), y: (middle + Self.height / 2 - Look.height).rounded(),
-                              width: Self.width, height: Look.height), display: true)
-        stripPanel.setFrame(NSRect(x: panel.frame.minX, y: panel.frame.minY - AppStrip.height,
-                                   width: Self.width, height: AppStrip.height), display: true)
-        stats.start()
-        strip.open()
+        refreshFavorites()
+        layoutPanels()
+        if Prefs.bool("showStats") { stats.start() }
+        if Prefs.bool("showStrip") { strip.open() }
         panel.makeKeyAndOrderFront(nil)
-        panel.addChildWindow(stripPanel, ordered: .above)
+        if Prefs.bool("showStrip") { panel.addChildWindow(stripPanel, ordered: .above) }
         if back { focusTerminal() } else { focusField() }
     }
 
@@ -180,6 +253,9 @@ final class SearchPanel: NSObject, @preconcurrency NSTextFieldDelegate, @preconc
         panel.makeFirstResponder(root.field)
         (root.field.currentEditor() as? NSTextView)?.insertionPointColor = Look.accent
     }
+
+    /// A ⌘Tab nyitott kereső fölött is működik: előbb a kereső csukódik be.
+    func dismiss() { if panel.isVisible { hide() } }
 
     func hide() {
         _ = generation.next()
@@ -200,6 +276,14 @@ final class SearchPanel: NSObject, @preconcurrency NSTextFieldDelegate, @preconc
         _ = generation.next()
         pendingEnter = false
         category = "All"
+        if Prefs.collapses {
+            apply([], for: "", collapse: true)
+            return
+        }
+        showSuggestions()
+    }
+
+    private func showSuggestions() {
         var list = engine.suggestions(running: runningApps())
         if !running.isEmpty {
             list.insert(Result(kind: .command, key: "cmd:" + Engine.termCommand, title: "Terminal",
@@ -316,6 +400,7 @@ final class SearchPanel: NSObject, @preconcurrency NSTextFieldDelegate, @preconc
 
     private func focusTerminal() {
         guard let t = term else { return }
+        setCollapsed(false)
         root.showTerminal(t.view)
         panel.makeFirstResponder(t.view)
         refreshTerminal()
@@ -379,6 +464,7 @@ final class SearchPanel: NSObject, @preconcurrency NSTextFieldDelegate, @preconc
 
     private func showGrid(_ filter: String) {
         _ = generation.next()
+        setCollapsed(false)
         let categories = engine.usedCategories()
         if !categories.contains(category) { category = "All" }
         let g = engine.appGrid(filter: filter, category: category, running: runningApps(), columns: GridView.columns)
@@ -406,7 +492,8 @@ final class SearchPanel: NSObject, @preconcurrency NSTextFieldDelegate, @preconc
         select(root.grid.neighbour(of: selected, dx: dx, dy: dy), scroll: true)
     }
 
-    private func apply(_ r: [Result], for text: String) {
+    private func apply(_ r: [Result], for text: String, collapse: Bool = false) {
+        setCollapsed(collapse)
         results = r
         shownFor = text
         selected = 0
@@ -442,10 +529,11 @@ final class SearchPanel: NSObject, @preconcurrency NSTextFieldDelegate, @preconc
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy s: Selector) -> Bool {
         let menu = root.actionMenu
-        if menu.isHidden, !root.showsGrid {
+        if menu.isHidden, !root.showsGrid, Prefs.bool("showStrip") {
             let left = s == #selector(NSResponder.moveLeft(_:)), right = s == #selector(NSResponder.moveRight(_:))
             if left || right, strip.focused || root.field.stringValue.isEmpty { strip.moveSelection(right ? 1 : -1); return true }
         }
+        if collapsed, s == #selector(NSResponder.moveDown(_:)) { showSuggestions(); return true }
         if strip.focused {
             if s == #selector(NSResponder.insertNewline(_:)) { strip.openSelected(); return true }
             strip.unfocus()
@@ -485,6 +573,7 @@ final class SearchPanel: NSObject, @preconcurrency NSTextFieldDelegate, @preconc
     }
 
     private func shortcut(_ e: NSEvent) -> Bool {
+        if e.modifierFlags.contains(.command), e.charactersIgnoringModifiers == "," { hide(); onSettings?(); return true }
         if inTerminal { return terminalShortcut(e) }
         guard e.modifierFlags.intersection([.command, .shift, .option, .control]) == .command else { return false }
         strip.unfocus()
@@ -498,6 +587,8 @@ final class SearchPanel: NSObject, @preconcurrency NSTextFieldDelegate, @preconc
             act(.terminal)
             return true
         }
+        if let n = Int(ch), n >= 1, n <= Engine.maxFavorites, Prefs.bool("showFavorites") { favorites.open(n - 1); return true }
+        if ch == "d", results.indices.contains(selected), results[selected].kind == .app { act(.favorite); return true }
         if let n = Int(ch), n >= 1, n <= results.count { select(n - 1, scroll: true); act(.open); return true }
         if ch == "c", (root.field.currentEditor()?.selectedRange.length ?? 0) == 0, results.indices.contains(selected) {
             act(.copy)
@@ -524,8 +615,10 @@ final class SearchPanel: NSObject, @preconcurrency NSTextFieldDelegate, @preconc
         switch results[selected].kind {
         case .app, .file, .folder:
             let term = results[selected].kind == .app ? [] : [Action(kind: .terminal, title: "Open in Terminal", keys: ["⌘", "T"])]
+            let path = results[selected].path ?? "", isFavorite = currentFavorites().contains { $0.path == path }
+            let favorite = results[selected].kind == .app ? [Action(kind: .favorite, title: isFavorite ? "Remove from Favorites" : "Add to Favorites", keys: ["⌘", "D"])] : []
             return [Action(kind: .open, title: "Open", keys: ["↩"]),
-                    Action(kind: .reveal, title: "Show in Finder", keys: ["⌘", "↩"])] + term + [
+                    Action(kind: .reveal, title: "Show in Finder", keys: ["⌘", "↩"])] + term + favorite + [
                     Action(kind: .copy, title: "Copy Path", keys: ["⌘", "C"]),
                     Action(kind: .copyName, title: "Copy Name", keys: [])]
         case .command: return [Action(kind: .open, title: "Run", keys: ["↩"])]
@@ -553,6 +646,11 @@ final class SearchPanel: NSObject, @preconcurrency NSTextFieldDelegate, @preconc
             openTerminal(command: Engine.terminalQuery(shownFor) ?? "")
             return
         }
+        if action == .favorite, let p = r.path {
+            root.actionMenu.isHidden = true
+            toggleFavorite(p)
+            return
+        }
         if action == .terminal, let p = r.path {
             openTerminal(at: r.kind == .folder ? p : (p as NSString).deletingLastPathComponent)
             return
@@ -561,7 +659,7 @@ final class SearchPanel: NSObject, @preconcurrency NSTextFieldDelegate, @preconc
         switch action {
         case .copy: copy(r.copy ?? r.path ?? r.url?.absoluteString ?? r.title); return
         case .copyName: copy(r.title); return
-        case .open, .reveal, .terminal: break
+        case .open, .reveal, .terminal, .favorite: break
         }
         if let c = r.copy { copy(c); return }
         if let u = r.url { NSWorkspace.shared.open(u); return }

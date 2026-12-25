@@ -11,9 +11,10 @@ Search, a real terminal, live window previews and system stats, one shortcut awa
 ![Swift](https://img.shields.io/badge/Swift-AppKit-ff6b1a?style=flat-square)
 ![No telemetry](https://img.shields.io/badge/telemetry-none-111?style=flat-square)
 
-<!-- Add real screenshots here:
-<img src="docs/search.png" width="860" alt="Search">
--->
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/search-light.jpg">
+  <img src="docs/search-dark.jpg" width="860" alt="Snapdash with favorites, search, system stats and running apps">
+</picture>
 
 </div>
 
@@ -23,9 +24,19 @@ Search, a real terminal, live window previews and system stats, one shortcut awa
 
 **A real terminal.** Type `term` and press <kbd>Tab</kbd>. Your own zsh with your own config, plus a header that shows the folder, git status, the running command and how long it has been going. Start a dev server and its `localhost` link appears.
 
-**Window switcher.** Running apps float below the panel with previews of their windows. Swipe sideways with two fingers or use the arrow keys.
+**A better <kbd>⌘</kbd> <kbd>Tab</kbd>.** Every open window, large and side by side. Keep <kbd>⌘</kbd> held, move with <kbd>Tab</kbd>, the arrow keys or the mouse, and let go to switch. You can turn it off in the menu bar.
+
+**App strip.** Running apps also float below the panel with previews of their windows. Swipe sideways with two fingers or use the arrow keys.
+
+**Favorites.** Your most used apps, or your own picks, on the left. <kbd>⌘</kbd> <kbd>1</kbd>–<kbd>7</kbd> opens them.
+
+**Your layout.** Show only the panels you want, or go compact: just a search bar until you type.
 
 **System stats.** CPU, memory and GPU load with temperatures.
+
+**Themes.** Black Glass, Graphite, Ember, Light Glass or your system's look, with an accent color and adjustable transparency.
+
+<img src="docs/settings.jpg" width="640" alt="Appearance settings">
 
 **App grid.** Type `apps` for every app, grouped by category.
 
@@ -55,6 +66,9 @@ To use <kbd>⌘</kbd> <kbd>Space</kbd>, turn off Spotlight's shortcut in System 
 | <kbd>↩</kbd> | Open |
 | <kbd>⌘</kbd> <kbd>↩</kbd> | Show in Finder |
 | <kbd>⌘</kbd> <kbd>K</kbd> | Actions |
+| <kbd>⌘</kbd> <kbd>D</kbd> | Add or remove a favorite app |
+| <kbd>⌘</kbd> <kbd>1</kbd>–<kbd>7</kbd> | Open a favorite |
+| <kbd>⌘</kbd> <kbd>,</kbd> | Settings |
 | <kbd>⌘</kbd> <kbd>C</kbd> | Copy path or result |
 | <kbd>⌘</kbd> <kbd>T</kbd> | Open the selected folder in the terminal |
 | <kbd>←</kbd> <kbd>→</kbd> | Switch between running apps (when the search field is empty) |
@@ -68,6 +82,13 @@ To use <kbd>⌘</kbd> <kbd>Space</kbd>, turn off Spotlight's shortcut in System 
 | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>W</kbd> | Close the tab and stop what runs in it |
 | <kbd>⌘</kbd> <kbd>K</kbd> | Clear |
 
+| In the window switcher | |
+|---|---|
+| <kbd>⌘</kbd> <kbd>Tab</kbd>, <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>Tab</kbd> | Next, previous window |
+| <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Move |
+| <kbd>Q</kbd> | Quit the selected app |
+| <kbd>esc</kbd> | Cancel |
+
 ## Why it's fast
 
 File names live in memory as packed byte arrays, so a search never touches the index on disk. In a synthetic benchmark with about 307,000 files, most queries took 2 to 6 ms.
@@ -80,10 +101,12 @@ Snapdash has no network code, no analytics and no account. Web searches and link
 
 - **Files:** only names and folders are indexed, never contents. The index stays in memory.
 - **Window previews:** need Screen Recording permission. They stay in memory and are never saved.
+- **Keyboard:** replacing <kbd>⌘</kbd> <kbd>Tab</kbd> needs Accessibility permission. Key presses pass through Snapdash so it can catch that shortcut. They are never stored or sent anywhere. The code is in [`KeyTap.swift`](Sources/KeyTap.swift).
 - **Usage history:** what you open is stored unencrypted in `~/Library/Application Support/Snapdash/usage.json`, so results can be ranked. Delete it any time.
 
 ## Good to know
 
+- If Snapdash quits, the standard <kbd>⌘</kbd> <kbd>Tab</kbd> comes back by itself.
 - Quitting Snapdash stops everything running in its terminals. It asks first.
 - Temperatures come from undocumented macOS interfaces. If an update removes them, the numbers disappear and the rest keeps working.
 - Shell integration (git status, <kbd>⌘</kbd> <kbd>A</kbd>, timers) needs zsh.

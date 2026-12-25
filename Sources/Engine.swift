@@ -31,6 +31,7 @@ struct Command { let id: String; let title: String; let symbol: String; let name
 
 final class Engine {
     let usage: Usage
+    var searchFiles = true, webResults = true
     let commands: [Command]
     private let home: String
     private let lock = NSLock()
@@ -89,6 +90,18 @@ final class Engine {
                               subtitle: pretty(key), path: key))
         }
         return Self.tag(out, "Suggestions") + Self.tag(commands.map(commandResult), "Commands")
+    }
+
+    // MARK: Kedvencek
+
+    static let maxFavorites = 7
+
+    /// A saját választásod, vagy automatikusan a legtöbbet használt appok. Az eltűnt appok kimaradnak.
+    func favorites(auto: Bool, picks: [String], running: [String]) -> [Result] {
+        let apps = self.apps
+        var seen = Set<String>()
+        return (auto ? usage.recent(300) + running : picks).filter { seen.insert($0).inserted }
+            .compactMap { k in apps.first { $0.path == k } }.prefix(Self.maxFavorites).map(appResult)
     }
 
     // MARK: Apprács
@@ -158,7 +171,7 @@ final class Engine {
             let s = c.names.map { $0.score(tokens) }.max() ?? 0
             if s >= 60 { var r = commandResult(c); r.score = s + 8 + usage.boost(r.key, query: folded); found.append(r) }
         }
-        if folded.utf8.count >= 2, let index = index {
+        if searchFiles, folded.utf8.count >= 2, let index = index {
             let now = Date().timeIntervalSince1970
             for h in index.search(tokens, limit: 48, cancelled: cancelled) {
                 guard let it = index.item(h.id) else { continue }
@@ -191,14 +204,16 @@ final class Engine {
         if let u = Self.address(query) {
             out += Self.tag([Result(kind: .web, key: "url", title: u.absoluteString, subtitle: "", url: u, symbol: "globe")], "Website")
         }
+        // Kikapcsolva is marad egy keresés, ha különben üres lenne a lista, vagy ha "yt "-vel kéred.
+        let wants = webResults || (found.isEmpty && out.isEmpty) || query.lowercased().hasPrefix("yt ")
         let web = Self.tag(Self.webSearch(query), "Search for “\(query)”")
-        if web[0].key == "yt" { out += web }
+        if wants, web[0].key == "yt" { out += web }
         // Fájl csak akkor kerül az appok közé, ha a legjobbjuknál is jobb (például mindig azt nyitod meg).
         let isFile = { (r: Result) in r.kind == .file || r.kind == .folder }
         let best = found.first { !isFile($0) }?.score ?? Int32.max
         out += Self.tag(Array(found.filter { !isFile($0) || $0.score > best }.prefix(6)), "Results")
         out += Self.tag(Array(found.filter { isFile($0) && $0.score <= best }.prefix(12)), "Files")
-        if web[0].key != "yt" { out += web }
+        if wants, web[0].key != "yt" { out += web }
         return Array(out.prefix(Self.maxResults))
     }
 
