@@ -11,7 +11,10 @@ Search, a real terminal, live window previews and system stats, one shortcut awa
 ![Swift](https://img.shields.io/badge/Swift-AppKit-ff6b1a?style=flat-square)
 ![No telemetry](https://img.shields.io/badge/telemetry-none-111?style=flat-square)
 
-<img src="docs/hero.jpg" width="100%" alt="Snapdash on a MacBook Pro in the dark">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/hero-dark.webp">
+  <img src="docs/hero-light.webp" width="100%" alt="Snapdash on a MacBook Pro in the dark">
+</picture>
 
 </div>
 
